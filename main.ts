@@ -63,10 +63,13 @@ function main(): void {
     return;
   }
 
-  // No argument: read the single .in file in /input and write the
-  // result to /output under the same name with a .out extension.
-  const inputDir = "/input";
-  const outputDir = "/output";
+  // No argument: read the single .in file in the input directory and
+  // write the result to the output directory under the same name
+  // with a .out extension. The grader names those directories in
+  // MAKEFUN_INPUT_DIR / MAKEFUN_OUTPUT_DIR; they default to /input
+  // and /output.
+  const inputDir = process.env.MAKEFUN_INPUT_DIR || "/input";
+  const outputDir = process.env.MAKEFUN_OUTPUT_DIR || "/output";
   const entries = fs
     .readdirSync(inputDir)
     .filter((name) => name.endsWith(".in"))
