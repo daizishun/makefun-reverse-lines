@@ -1,60 +1,89 @@
-'use strict';
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-const fs = require('node:fs');
-const path = require('node:path');
+// Reverse the order of lines in a file.
+//
+// Lines are separated by "\n" (0x0A) only. A "\r" is ordinary line
+// content and is preserved. The work is done on raw bytes so that
+// spaces, tabs, empty lines, Unicode and a BOM all pass through
+// unchanged.
+//
+// Rules:
+// - Empty input produces empty output.
+// - A trailing "\n" terminates the last line; it does not add an
+//   extra empty line.
+// - A final line without a trailing "\n" still counts as a line.
+// - Every output line ends with a single "\n".
 
-// Two ways in: with a file path argument, write the result to stdout.
-// With no argument (the grader), read the only file in /input and write
-// the answer to /output with the same id and a .out extension.
-let inputPath = process.argv[2];
-let outputPath = null;
-if (!inputPath) {
-  const names = fs.readdirSync('/input').filter((n) => n.endsWith('.in'));
-  inputPath = path.join('/input', names[0]);
-  outputPath = path.join('/output', names[0].slice(0, -3) + '.out');
-  fs.mkdirSync('/output', { recursive: true });
-}
+export function reverseLines(data: Buffer): Buffer {
+  if (data.length === 0) {
+    return Buffer.alloc(0);
+  }
 
-const input = fs.readFileSync(inputPath);
-
-let output;
-if (input.length === 0) {
-  output = Buffer.alloc(0);
-} else {
-  // Record [start, end) byte ranges for each line, excluding the '\n'
-  // separators. A trailing '\n' terminates the last line; it does not
-  // create an extra empty line. Working on bytes preserves every
-  // character exactly, including '\r' and multi-byte UTF-8 sequences.
-  const starts = [];
-  const ends = [];
+  // Collect [start, end) ranges for each line, excluding the "\n".
+  const ranges: Array<[number, number]> = [];
   let start = 0;
-  for (let i = 0; i < input.length; i++) {
-    if (input[i] === 0x0a) {
-      starts.push(start);
-      ends.push(i);
+  for (let i = 0; i < data.length; i++) {
+    if (data[i] === 0x0a) {
+      ranges.push([start, i]);
       start = i + 1;
     }
   }
-  if (start < input.length) {
-    starts.push(start);
-    ends.push(input.length);
+  // Anything after the last "\n" is a final line without a terminator.
+  // If the data ended with "\n", start === data.length and there is
+  // no extra line.
+  if (start < data.length) {
+    ranges.push([start, data.length]);
   }
 
-  const lineCount = starts.length;
-  const hasTrailingNewline = input[input.length - 1] === 0x0a;
-  output = Buffer.alloc(input.length + (hasTrailingNewline ? 0 : 1));
-
-  let offset = 0;
-  for (let i = lineCount - 1; i >= 0; i--) {
-    const length = ends[i] - starts[i];
-    input.copy(output, offset, starts[i], ends[i]);
-    offset += length;
-    output[offset++] = 0x0a;
+  // Total output size: every line's bytes plus one "\n" per line.
+  let total = ranges.length;
+  for (const [s, e] of ranges) {
+    total += e - s;
   }
+
+  const out = Buffer.alloc(total);
+  let pos = 0;
+  for (let i = ranges.length - 1; i >= 0; i--) {
+    const [s, e] = ranges[i];
+    data.copy(out, pos, s, e);
+    pos += e - s;
+    out[pos] = 0x0a;
+    pos += 1;
+  }
+  return out;
 }
 
-if (outputPath) {
-  fs.writeFileSync(outputPath, output);
-} else {
-  process.stdout.write(output);
+function main(): void {
+  const arg = process.argv[2];
+
+  if (arg !== undefined) {
+    const data = fs.readFileSync(arg);
+    process.stdout.write(reverseLines(data));
+    return;
+  }
+
+  // No argument: read the single .in file in /input and write the
+  // result to /output under the same name with a .out extension.
+  const inputDir = "/input";
+  const outputDir = "/output";
+  const entries = fs
+    .readdirSync(inputDir)
+    .filter((name) => name.endsWith(".in"))
+    .sort();
+  if (entries.length !== 1) {
+    process.stderr.write(
+      `expected exactly one .in file in ${inputDir}, found ${entries.length}\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const inputName = entries[0];
+  const data = fs.readFileSync(path.join(inputDir, inputName));
+  fs.mkdirSync(outputDir, { recursive: true });
+  const outputName = inputName.slice(0, -".in".length) + ".out";
+  fs.writeFileSync(path.join(outputDir, outputName), reverseLines(data));
 }
+
+main();
